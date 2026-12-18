@@ -86,8 +86,13 @@
               <button class="filter-chip" type="button" data-filter="datascience" aria-pressed="false">Data Science</button>
               <button class="filter-chip" type="button" data-filter="recommended" aria-pressed="false">Recommended</button>
             </div>
+            <div class="filter-row offering-filter-row" role="group" aria-label="Filter by Spring 2027 offering">
+              <button class="filter-chip is-active" type="button" data-offering-filter="all" aria-pressed="true">All offerings</button>
+              <button class="filter-chip" type="button" data-offering-filter="offered" aria-pressed="false">Spring 27</button>
+              <button class="filter-chip" type="button" data-offering-filter="not-offered" aria-pressed="false">Not in Sp 27</button>
+            </div>
             <label class="toggle-row" for="outside-toggle">
-              <span><b>Show outside courses</b><small>Cybersecurity, general and catalog options</small></span>
+              <span><b>Show outside courses</b><small>Cybersecurity, general, MBA and catalog options</small></span>
               <input id="outside-toggle" type="checkbox">
             </label>
           </div>
@@ -99,7 +104,7 @@
           <div class="board-heading">
             <div>
               <h3>Semester board</h3>
-              <p>Credit caps are editable. Going over a cap shows a warning but does not block a course.</p>
+              <p>Assign calendar terms (starting Spring 2027) and editable credit caps. Misplaced offerings, time clashes, and over-cap loads show warnings without blocking.</p>
             </div>
             <span class="board-total" id="board-total"></span>
           </div>
@@ -169,8 +174,8 @@
 
       <section class="explorer-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" data-panel="table" hidden>
         <div class="panel-intro">
-          <div><h3 id="table-title">Course table</h3><p>Select course codes to compare them across views. Hover a course and use Details to open its outline.</p><span class="view-count" id="table-count"></span></div>
-          <div class="panel-tools"><label class="table-search">Filter <input type="search" id="table-search" placeholder="Course or topic"></label><div class="diagram-zoom" role="group" aria-label="Course table zoom"><button type="button" data-zoom-target="table" data-zoom-action="out" aria-label="Zoom out course table">−</button><output data-zoom-value="table">100%</output><button type="button" data-zoom-target="table" data-zoom-action="in" aria-label="Zoom in course table">+</button><button type="button" data-zoom-target="table" data-zoom-action="fit">Fit</button></div></div>
+          <div><h3 id="table-title">Course table</h3><p>Compare Spring 2027 offering status, routine, and plan placement across all courses. Hover a course and use Details to open its outline.</p><span class="view-count" id="table-count"></span></div>
+          <div class="panel-tools"><div class="segmented" role="group" aria-label="Filter table by Spring 2027 offering"><button type="button" data-table-offering="all" aria-pressed="true">All</button><button type="button" data-table-offering="offered" aria-pressed="false">Offered Sp 27</button><button type="button" data-table-offering="not-offered" aria-pressed="false">Not in Sp 27</button></div><label class="table-search">Filter <input type="search" id="table-search" placeholder="Course, faculty, or topic"></label><div class="diagram-zoom" role="group" aria-label="Course table zoom"><button type="button" data-zoom-target="table" data-zoom-action="out" aria-label="Zoom out course table">−</button><output data-zoom-value="table">100%</output><button type="button" data-zoom-target="table" data-zoom-action="in" aria-label="Zoom in course table">+</button><button type="button" data-zoom-target="table" data-zoom-action="fit">Fit</button></div></div>
         </div>
         <div class="table-frame" id="course-table" data-zoom-surface="table" title="Ctrl or Command plus scroll to zoom. Scroll normally to move through the table."></div>
       </section>
@@ -208,7 +213,8 @@
               <li><b>Degree total:</b> 36 credits: 3 mandatory research-methodology credits, 21 elective credits, and 12 thesis credits.</li>
               <li><b>Specialization choice:</b> seven Data Science electives; up to two may come from the other specialization, general courses, or approved Business School courses.</li>
               <li><b>Semester model:</b> BRAC's programme page lists a three-semester duration. This board keeps your four-semester planning model, with a 6-credit first term and 12-credit later terms; confirm which schedule applies to you.</li>
-              <li><b>Thesis:</b> choose one 12-credit block or split the thesis into CSE700A and CSE700B. CSE791 must precede CSE700B.</li>
+              <li><b>Spring 2027 offerings:</b> Offering status, faculty, and class routines for Spring 2027 are taken from <a href="assets/Spring%2027%20Postgraduate%20Courses%20V1.pdf" target="_blank" rel="noopener noreferrer">Spring 27 Postgraduate Courses V1.pdf</a>. Courses absent from that list are marked as not offered in Spring 2027. Only two approved MBA courses may be taken, and which MBA courses run each semester is at the Business School's (BBS) discretion.</li>
+              <li><b>Thesis and project:</b> choose one 12-credit thesis block (CSE700), split the thesis into CSE700A and CSE700B (CSE791 must precede CSE700B), or check CSE798 Project if following the M.Engg. track.</li>
               <li><b>Course advice:</b> course order, ratings, topic coverage, and workload comments are recommendations, not official prerequisites or assessment data.</li>
             </ul>
             <a class="text-link" href="https://cse.bracu.ac.bd/postgraduate/program" target="_blank" rel="noopener noreferrer">Read the official programme rules ↗</a>
@@ -247,7 +253,7 @@
     </section>
 
     <footer class="page-footer">
-      <p>Official programme structure checked 25 November 2026. Course descriptions and links are based on BRAC CSE pages; sequencing, coverage, and recommendations are personal guidance.</p>
+      <p>Official programme structure checked 25 November 2026; Spring 2027 course list &amp; routine updated 18 December 2026 from <a href="assets/Spring%2027%20Postgraduate%20Courses%20V1.pdf" target="_blank" rel="noopener noreferrer">Spring 27 Postgraduate Courses V1.pdf</a>. Course descriptions and links are based on BRAC CSE pages; sequencing, coverage, and recommendations are personal guidance.</p>
       <a href="https://cse.bracu.ac.bd/postgraduate/program" target="_blank" rel="noopener noreferrer">BRAC CSE postgraduate programme ↗</a>
     </footer>
   </main>

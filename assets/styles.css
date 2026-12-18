@@ -635,3 +635,34 @@ section { scroll-margin-top: 8rem; }
   .skills-frame svg { width: auto; min-width: 0; }
   .venn-diagram { width: auto; max-width: none; margin: 0; }
 }
+
+/* Semester offering indicators, term selectors, and routine details */
+.filter-row { flex-wrap: wrap; }
+.offering-filter-row { margin: -4px 0 12px; }
+.course-option-meta { flex-wrap: wrap; gap: 3px 6px; }
+.course-option-slot { color: var(--ink-soft); }
+.offering-badge { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface-alt); color: var(--ink-soft); font-size: .64rem; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.offering-badge.is-offered { border-color: color-mix(in srgb, var(--good) 40%, var(--rule)); background: var(--good-soft); color: var(--good); }
+.offering-badge.is-not-offered { border-color: var(--rule); background: var(--surface-alt); color: var(--ink-soft); }
+.offering-badge.is-check { border-color: color-mix(in srgb, var(--warn) 40%, var(--rule)); background: var(--warn-soft); color: var(--warn); }
+.semester-head { flex-direction: column; align-items: stretch; gap: 5px; }
+.semester-head-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.semester-head-top b { font-size: .81rem; white-space: nowrap; }
+.semester-head-sub { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.semester-head-sub span { color: var(--ink-soft); font-size: .68rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term-select { max-width: 100%; margin: 0; padding: 2px 6px; border: 1px solid var(--rule); border-radius: 5px; background: var(--surface-soft); color: var(--accent-ink); font-size: .71rem; font-weight: 600; cursor: pointer; }
+.term-select:hover { border-color: var(--accent); }
+.planned-course-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.course-tag.offering-ok { border-color: color-mix(in srgb, var(--good) 40%, var(--rule)); background: var(--surface); color: var(--good); }
+.course-tag.offering-miss { border-color: color-mix(in srgb, var(--risk) 45%, var(--rule)); background: var(--risk-soft); color: var(--risk); }
+.course-tag.offering-check { border-color: color-mix(in srgb, var(--warn) 40%, var(--rule)); background: var(--warn-soft); color: var(--warn); }
+.course-data-table td.table-schedule-cell { white-space: normal; min-width: 190px; max-width: 300px; color: var(--ink-soft); font-size: .8rem; line-height: 1.35; }
+.dialog-offering-list { display: grid; gap: 8px; }
+.dialog-offering-card { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 7px; background: var(--surface-soft); display: grid; gap: 4px; }
+.dialog-offering-card.is-offered { border-color: color-mix(in srgb, var(--good) 42%, var(--rule)); background: var(--good-soft); }
+.dialog-offering-card.is-check { border-color: color-mix(in srgb, var(--warn) 40%, var(--rule)); background: var(--warn-soft); }
+.dialog-offering-card b { font-size: .82rem; color: var(--ink); }
+.dialog-offering-card span { font-size: .81rem; color: var(--ink); }
+.dialog-offering-card ul { margin: 2px 0 0; padding-left: 18px; }
+.dialog-offering-card li { color: var(--ink); font-size: .78rem; }
+.dialog-offering-card small { color: var(--ink-soft); font-size: .75rem; }

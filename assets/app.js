@@ -9,10 +9,19 @@
   const topicIds = DATA.topicGroups.flatMap(group => group.topics);
   const STORE_KEY = 'brac-msccse-planner-v2';
   const defaultPlan = DATA.plans.find(plan => plan.id === 'C');
+  const knownSemesters = DATA.program.knownSemesters || [];
+  const knownTermSet = new Set(knownSemesters.map(item => item.id));
+  const knownTermShort = new Map(knownSemesters.map(item => [item.id, item.short || item.id]));
+  const termOptions = DATA.program.termOptions || ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Spring 2028', 'TBA'];
+  const defaultTerms = DATA.program.defaultTerms || ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Spring 2028'];
+  const primaryTerm = knownSemesters[0]?.id || 'Spring 2027';
+  const bracTerms = ['Spring', 'Summer', 'Fall'];
   let selectedCourses = new Set();
   let selectedTopic = null;
   let dialogCode = null;
   let catalogFilter = 'all';
+  let offeringFilter = 'all';
+  let tableOfferingFilter = 'all';
   let graphScope = 'plan';
   let skillLens = 'all';
   let activeExplorerTab = 'skills';
@@ -21,13 +30,30 @@
   let toastTimer = 0;
   let statusMessage = 'Plan C loaded';
 
+  function nextTermAfter(term) {
+    const match = String(term || '').match(/^(Spring|Summer|Fall)\s+(\d{4})$/);
+    if (!match) return null;
+    const idx = bracTerms.indexOf(match[1]);
+    const year = Number(match[2]);
+    return idx === 2 ? `Spring ${year + 1}` : `${bracTerms[idx + 1]} ${year}`;
+  }
+
+  function defaultTermForIndex(index) {
+    if (defaultTerms[index]) return defaultTerms[index];
+    let term = defaultTerms[defaultTerms.length - 1] || primaryTerm;
+    for (let i = defaultTerms.length - 1; i < index; i += 1) {
+      term = nextTermAfter(term) || 'TBA';
+    }
+    return term;
+  }
+
   function stateFromPlan(plan) {
     const planVennCourses = [...new Set(plan.semesters.flat())].filter(code => {
       const course = byCode.get(code);
       return course && Object.keys(course.topics || {}).length > 0;
     }).slice(0, 3);
     return {
-      semesters: plan.semesters.map((codes, index) => ({ courses: [...codes], cap: index === 0 ? 6 : 12 })),
+      semesters: plan.semesters.map((codes, index) => ({ courses: [...codes], cap: index === 0 ? 6 : 12, term: defaultTermForIndex(index) })),
       showOutside: false,
       checks: {},
       customTasks: [],
@@ -41,6 +67,7 @@
     if (!candidate || !Array.isArray(candidate.semesters) || !candidate.semesters.length) return stateFromPlan(defaultPlan);
     const semesters = candidate.semesters.slice(0, 10).map((semester, index) => ({
       cap: Math.max(0, Math.min(36, Number.parseInt(semester.cap, 10) || (index === 0 ? 6 : 12))),
+      term: termOptions.includes(semester.term) ? semester.term : defaultTermForIndex(index),
       courses: Array.isArray(semester.courses) ? [...new Set(semester.courses.filter(code => byCode.has(code)))] : []
     }));
     const seen = new Set();
@@ -161,9 +188,112 @@
 
   function courseTag(course) {
     if (course.type === 'required') return '<span class="course-tag mandatory">Mandatory</span>';
-    if (course.type === 'thesis') return '<span class="course-tag thesis">Thesis</span>';
+    if (course.type === 'thesis') return `<span class="course-tag thesis">${escapeHtml(course.sourceGroup === 'Project' ? 'Project' : 'Thesis')}</span>`;
     if (course.recommended) return '<span class="course-tag foundation">Recommended</span>';
     return '<span class="course-tag">' + escapeHtml(course.sourceGroup || 'Elective') + '</span>';
+  }
+
+  function getOffering(course, term = primaryTerm) {
+    return course?.offerings?.[term] || null;
+  }
+
+  function matchesOfferingFilter(course, filter, term = primaryTerm) {
+    if (filter === 'all') return true;
+    const status = getOffering(course, term)?.offered;
+    if (filter === 'offered') return status === true;
+    if (filter === 'not-offered') return status === false;
+    return true;
+  }
+
+  function shortDay(day) {
+    return ({ Saturday: 'Sat', Sunday: 'Sun', Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri' })[day] || day;
+  }
+
+  function sectionSlotKey(section) {
+    if (!section || !section.day || section.day === 'N/A' || !section.time || section.time === 'N/A') return null;
+    return `${section.day}|${section.time}`;
+  }
+
+  function formatCompactSchedule(offering) {
+    if (!offering || offering.offered !== true || !Array.isArray(offering.sections)) return '';
+    const slots = [...new Set(offering.sections.map(sectionSlotKey).filter(Boolean))];
+    if (!slots.length) return 'N/A slot';
+    return slots.map(slot => {
+      const [day, time] = slot.split('|');
+      return `${shortDay(day)} ${time}`;
+    }).join(' / ');
+  }
+
+  function formatFullSchedule(offering) {
+    if (!offering) return '—';
+    if (offering.offered === false) return 'Not offered';
+    if (offering.offered === 'check') return 'Check BBS';
+    if (!Array.isArray(offering.sections) || !offering.sections.length) return offering.faculty || 'Offered';
+    return offering.sections.map(section => {
+      const slot = section.day && section.day !== 'N/A' ? `${shortDay(section.day)} ${section.time}` : 'N/A';
+      return `${section.faculty} (${slot})`;
+    }).join('; ');
+  }
+
+  function offeringStatusBadge(course, term = primaryTerm, verbose = false) {
+    const offering = getOffering(course, term);
+    const shortTerm = knownTermShort.get(term) || term;
+    if (!offering) return '';
+    if (offering.offered === true) return `<span class="offering-badge is-offered">${escapeHtml(verbose ? `Offered (${shortTerm})` : shortTerm)}</span>`;
+    if (offering.offered === false) return `<span class="offering-badge is-not-offered">${escapeHtml(verbose ? `Not in ${shortTerm}` : `Not in ${shortTerm}`)}</span>`;
+    if (offering.offered === 'check') return '<span class="offering-badge is-check">Check BBS</span>';
+    return '';
+  }
+
+  function findSemesterScheduleIssues(semester) {
+    const issues = { notOffered: [], checkBbs: [], hasTimeClash: false, clashDetails: [] };
+    if (!semester || !knownTermSet.has(semester.term)) return issues;
+    const timedCourses = [];
+    for (const code of semester.courses) {
+      const course = byCode.get(code);
+      if (!course) continue;
+      const offering = getOffering(course, semester.term);
+      if (!offering || offering.offered === false) {
+        issues.notOffered.push(code);
+      } else if (offering.offered === 'check') {
+        issues.checkBbs.push(code);
+      } else if (offering.offered === true && Array.isArray(offering.sections)) {
+        const slots = [...new Set(offering.sections.map(sectionSlotKey).filter(Boolean))];
+        if (slots.length) timedCourses.push({ code, slots });
+      }
+    }
+    function canAssign(index, used) {
+      if (index === timedCourses.length) return true;
+      for (const slot of timedCourses[index].slots) {
+        if (!used.has(slot)) {
+          used.add(slot);
+          if (canAssign(index + 1, used)) return true;
+          used.delete(slot);
+        }
+      }
+      return false;
+    }
+    if (timedCourses.length > 1 && !canAssign(0, new Set())) {
+      issues.hasTimeClash = true;
+      const bySlot = new Map();
+      for (const item of timedCourses) {
+        if (item.slots.length === 1) {
+          const slot = item.slots[0];
+          if (!bySlot.has(slot)) bySlot.set(slot, []);
+          bySlot.get(slot).push(item.code);
+        }
+      }
+      for (const [slot, codes] of bySlot.entries()) {
+        if (codes.length > 1) {
+          const [day, time] = slot.split('|');
+          issues.clashDetails.push(`${codes.join(' & ')} (${shortDay(day)} ${time})`);
+        }
+      }
+      if (!issues.clashDetails.length) {
+        issues.clashDetails.push(timedCourses.map(item => item.code).join(', '));
+      }
+    }
+    return issues;
   }
 
   function renderCatalog() {
@@ -172,9 +302,12 @@
       if (!isVisible(course)) return false;
       if (catalogFilter === 'datascience' && course.type !== 'datascience') return false;
       if (catalogFilter === 'recommended' && !(course.type === 'datascience' && course.recommended)) return false;
+      if (!matchesOfferingFilter(course, offeringFilter)) return false;
       if (search) {
         const topics = Object.keys(course.topics || {}).map(id => topicById[id]?.name || id).join(' ');
-        const haystack = `${course.code} ${course.title} ${course.role} ${course.sourceGroup} ${topics}`.toLowerCase();
+        const offering = getOffering(course);
+        const offeringText = offering ? `${offering.faculty || ''} ${formatFullSchedule(offering)}` : '';
+        const haystack = `${course.code} ${course.title} ${course.role} ${course.sourceGroup} ${topics} ${offeringText}`.toLowerCase();
         if (!haystack.includes(search)) return false;
       }
       return true;
@@ -182,20 +315,30 @@
     const groups = [
       ['Data Science electives', items.filter(course => course.type === 'datascience')],
       ['Outside courses', items.filter(course => course.type === 'outside')],
-      ['Mandatory and thesis', items.filter(course => course.type === 'required' || course.type === 'thesis')]
+      ['Mandatory, thesis & project', items.filter(course => course.type === 'required' || course.type === 'thesis')]
     ].filter(([, courses]) => courses.length);
     $('#catalog-count').textContent = `${items.length} courses`;
     if (!items.length) {
-      $('#catalog-list').innerHTML = '<p class="empty-message">No courses match that search. Try a shorter title or code.</p>';
+      $('#catalog-list').innerHTML = '<p class="empty-message">No courses match those filters. Try clearing your search or changing the offering filter.</p>';
       return;
     }
     $('#catalog-list').innerHTML = groups.map(([label, courses]) => `
       <div class="catalog-group-label">${escapeHtml(label)}</div>
       ${courses.map(course => {
         const location = currentLocation(course.code);
-        const status = location === null ? (course.type === 'datascience' && course.recommended ? '<span class="inline-status recommended">Recommended</span>' : '') : `<span class="inline-status">S${location + 1}</span>`;
+        const offering = getOffering(course);
+        const compactSlot = formatCompactSchedule(offering);
+        const badge = offeringStatusBadge(course);
+        const status = location === null
+          ? (course.type === 'datascience' && course.recommended ? '<span class="inline-status recommended">Recommended</span>' : '')
+          : `<span class="inline-status">S${location + 1}</span>`;
+        const metaHtml = [
+          `<span>${escapeHtml(course.sourceGroup || course.category)}</span>`,
+          badge,
+          compactSlot ? `<span class="course-option-slot">${escapeHtml(compactSlot)}</span>` : ''
+        ].filter(Boolean).join('');
         return `<button type="button" class="course-option${selectedCourses.has(course.code) ? ' is-selected' : ''}" data-open-course="${escapeHtml(course.code)}" draggable="true" data-drag-code="${escapeHtml(course.code)}">
-          <span class="course-option-copy"><span class="course-option-code">${escapeHtml(course.code)} · ${course.credits} cr</span><span class="course-option-title">${escapeHtml(course.title)}</span><span class="course-option-meta">${escapeHtml(course.sourceGroup || course.category)}</span></span>${status}
+          <span class="course-option-copy"><span class="course-option-code">${escapeHtml(course.code)} · ${course.credits} cr</span><span class="course-option-title">${escapeHtml(course.title)}</span><span class="course-option-meta">${metaHtml}</span></span>${status}
         </button>`;
       }).join('')}
     `).join('');
@@ -204,19 +347,35 @@
   function renderBoard() {
     $('#semester-grid').innerHTML = state.semesters.map((semester, index) => {
       const credits = countCredits(semester.courses);
+      const term = semester.term || defaultTermForIndex(index);
+      const termKnown = knownTermSet.has(term);
+      const shortTerm = knownTermShort.get(term) || term;
       const coursesHtml = semester.courses.length ? semester.courses.map(code => {
         const course = byCode.get(code);
         if (!course) return '';
+        let offeringTag = '';
+        if (termKnown) {
+          const offering = getOffering(course, term);
+          if (offering?.offered === true) {
+            const slot = formatCompactSchedule(offering);
+            offeringTag = `<span class="course-tag offering-ok">${escapeHtml(slot ? `${shortTerm} · ${slot}` : `Offered ${shortTerm}`)}</span>`;
+          } else if (offering?.offered === 'check') {
+            offeringTag = `<span class="course-tag offering-check">Check BBS (${escapeHtml(shortTerm)})</span>`;
+          } else {
+            offeringTag = `<span class="course-tag offering-miss">Not in ${escapeHtml(shortTerm)}</span>`;
+          }
+        }
         return `<article class="planned-course is-planned${selectedCourses.has(code) ? ' is-selected' : ''}" draggable="true" data-drag-code="${escapeHtml(code)}">
           <button class="planned-course-main" type="button" data-select-course="${escapeHtml(code)}" aria-pressed="${selectedCourses.has(code)}" aria-label="Select ${escapeHtml(code)} ${escapeHtml(course.title)}"><b>${escapeHtml(code)} · ${course.credits} cr</b><span>${escapeHtml(course.title)}</span></button>
           <div class="planned-course-actions"><button class="course-detail-action" type="button" data-course-details="${escapeHtml(code)}">Details</button><button class="course-remove" type="button" data-remove-course="${escapeHtml(code)}" aria-label="Remove ${escapeHtml(code)} from plan" title="Remove from plan">×</button></div>
-          ${courseTag(course)}
+          <div class="planned-course-tags">${courseTag(course)}${offeringTag}</div>
         </article>`;
       }).join('') : '<div class="semester-empty">Drag or add a course here</div>';
       const last = index === state.semesters.length - 1;
       const removeButton = last && state.semesters.length > 1 ? `<button class="remove-semester" type="button" data-remove-semester="${index}" aria-label="Remove empty semester ${index + 1}" ${semester.courses.length ? 'disabled title="Move courses out before removing this semester"' : 'title="Remove this empty semester"'}>×</button>` : '';
-      return `<section class="semester" data-semester="${index}" aria-label="Semester ${index + 1}, ${credits} credits">
-        <header class="semester-head"><div class="semester-title"><b>Semester ${index + 1}</b><span>${credits} credits planned</span></div><div class="semester-head-tools"><label class="cap-control">cap <input type="number" min="0" max="36" step="1" value="${semester.cap}" data-cap="${index}" aria-label="Semester ${index + 1} credit warning cap"> cr</label>${removeButton}</div></header>
+      const termSelect = `<select class="term-select" data-term="${index}" aria-label="Semester ${index + 1} calendar term">${termOptions.map(option => `<option value="${escapeHtml(option)}" ${option === term ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}</select>`;
+      return `<section class="semester" data-semester="${index}" aria-label="Semester ${index + 1} (${term}), ${credits} credits">
+        <header class="semester-head"><div class="semester-head-top"><b>Semester ${index + 1}</b><div class="semester-head-tools"><label class="cap-control">cap <input type="number" min="0" max="36" step="1" value="${semester.cap}" data-cap="${index}" aria-label="Semester ${index + 1} credit warning cap"> cr</label>${removeButton}</div></div><div class="semester-head-sub">${termSelect}<span>${credits} credits planned</span></div></header>
         <div class="semester-courses" data-drop-target="${index}">${coursesHtml}</div>
       </section>`;
     }).join('');
@@ -279,6 +438,16 @@
     state.semesters.forEach((semester, index) => {
       const termCredits = countCredits(semester.courses);
       if (termCredits > semester.cap) messages.push({ type: 'warning', title: `Semester ${index + 1} load`, text: `${termCredits} credits planned against the ${semester.cap}-credit warning cap.` });
+      const scheduleIssues = findSemesterScheduleIssues(semester);
+      if (scheduleIssues.notOffered.length) {
+        messages.push({ type: 'warning', title: `${semester.term} offering`, text: `${scheduleIssues.notOffered.join(', ')} ${scheduleIssues.notOffered.length === 1 ? 'is' : 'are'} not listed in the ${semester.term} course list.` });
+      }
+      if (scheduleIssues.checkBbs.length) {
+        messages.push({ type: 'warning', title: `${semester.term} MBA offering`, text: `${scheduleIssues.checkBbs.join(', ')}: confirm ${semester.term} availability with the Business School (BBS).` });
+      }
+      if (scheduleIssues.hasTimeClash) {
+        messages.push({ type: 'warning', title: `${semester.term} routine clash`, text: `Courses in Semester ${index + 1} (${semester.term}) have an unavoidable class-time overlap: ${scheduleIssues.clashDetails.join('; ')}.` });
+      }
     });
 
     const locations = new Map();
@@ -288,6 +457,7 @@
       if (!locations.has('CSE791') || locations.get('CSE791') >= b) messages.push({ type: 'error', title: 'Thesis prerequisite', text: 'CSE791 must be placed before CSE700B.' });
     }
     if (locations.has('CSE700') && (locations.has('CSE700A') || locations.has('CSE700B'))) messages.push({ type: 'warning', title: 'Thesis choice', text: 'Choose the 12-credit thesis block or the split CSE700A/B path.' });
+    if (locations.has('CSE798') && (locations.has('CSE700') || locations.has('CSE700A') || locations.has('CSE700B'))) messages.push({ type: 'warning', title: 'Thesis vs. Project', text: 'Choose either Thesis (CSE700 / CSE700A-B) for MSc or Project (CSE798) for M.Engg.' });
     if (locations.has('CSE700A') && locations.has('CSE700B') && locations.get('CSE700A') >= locations.get('CSE700B')) messages.push({ type: 'warning', title: 'Thesis sequence', text: 'Place CSE700A before CSE700B.' });
 
     for (const code of locations.keys()) {
@@ -345,9 +515,11 @@
 
   function addSemester() {
     if (state.semesters.length >= 10) { showToast('The planner supports up to 10 semesters.'); return; }
-    state.semesters.push({ cap: 12, courses: [] });
+    const lastTerm = state.semesters[state.semesters.length - 1]?.term;
+    const term = nextTermAfter(lastTerm) || defaultTermForIndex(state.semesters.length);
+    state.semesters.push({ cap: 12, term, courses: [] });
     markCustom();
-    statusMessage = `Semester ${state.semesters.length} added`;
+    statusMessage = `Semester ${state.semesters.length} (${term}) added`;
     saveState();
     $('#planner').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -380,11 +552,26 @@
   function renderCourseDialog(code, open = true) {
     const course = byCode.get(code);
     if (!course) return;
-    $('#dialog-category').textContent = course.type === 'outside' ? `${course.sourceGroup} · outside elective` : (course.type === 'datascience' ? `${course.category === 'found' || course.category === 'core' ? 'Data Science · foundation' : course.category === 'systems' ? 'Data Science · systems' : 'Data Science · advanced'}` : course.type === 'required' ? 'Mandatory course' : 'Thesis option');
+    $('#dialog-category').textContent = course.type === 'outside' ? `${course.sourceGroup} · outside elective` : (course.type === 'datascience' ? `${course.category === 'found' || course.category === 'core' ? 'Data Science · foundation' : course.category === 'systems' ? 'Data Science · systems' : 'Data Science · advanced'}` : course.type === 'required' ? 'Mandatory course' : course.sourceGroup === 'Project' ? 'Project option' : 'Thesis option');
+    const offeringRows = knownSemesters.map(sem => {
+      const offering = getOffering(course, sem.id);
+      if (!offering) return '';
+      if (offering.offered === false) {
+        return `<div class="dialog-offering-card is-not-offered"><b>${escapeHtml(sem.id)}</b><span>Not offered (absent from ${escapeHtml(sem.source)})</span></div>`;
+      }
+      if (offering.offered === 'check') {
+        return `<div class="dialog-offering-card is-check"><b>${escapeHtml(sem.id)}</b><span>Business School (BBS) discretion</span><small>${escapeHtml(offering.note || 'Contact BBS for semester offering.')}</small></div>`;
+      }
+      const sectionsHtml = Array.isArray(offering.sections) && offering.sections.length
+        ? `<ul>${offering.sections.map(sec => `<li>${escapeHtml(sec.faculty)}: ${escapeHtml(sec.day === 'N/A' ? 'No fixed weekly slot' : `${sec.day} ${sec.time}`)}</li>`).join('')}</ul>`
+        : '';
+      return `<div class="dialog-offering-card is-offered"><b>${escapeHtml(sem.id)}</b><span>Offered${offering.faculty ? ` · ${escapeHtml(offering.faculty)}` : ''}</span>${sectionsHtml}${offering.note ? `<small>${escapeHtml(offering.note)}</small>` : ''}</div>`;
+    }).join('');
     $('#course-detail').innerHTML = `
       <p class="dialog-course-code">${escapeHtml(course.code)} · ${course.credits} credits</p>
       <h2 class="dialog-course-title" id="dialog-title">${escapeHtml(course.title)}</h2>
       <p class="dialog-course-description">${escapeHtml(course.description)}</p>
+      ${offeringRows ? `<div class="dialog-detail-row"><h4>Semester offerings</h4><div class="dialog-offering-list">${offeringRows}</div></div>` : ''}
       ${course.role ? `<div class="dialog-detail-row"><h4>Role in the programme</h4><p>${escapeHtml(course.role)}</p></div>` : ''}
       ${course.why ? `<div class="dialog-detail-row"><h4>${course.recommended ? 'Why it is recommended' : 'Planning note'}</h4><p>${escapeHtml(course.why)}</p></div>` : ''}
       ${topicsFor(course).length ? `<div class="dialog-detail-row"><h4>Mapped topics</h4><div class="topic-tags">${topicsFor(course).map(topic => `<span class="topic-pill">${escapeHtml(topic)}</span>`).join('')}</div></div>` : ''}
@@ -398,7 +585,12 @@
     const select = $('#assign-semester');
     const existing = currentLocation(code);
     const target = existing === null ? 0 : existing;
-    select.innerHTML = state.semesters.map((semester, index) => `<option value="${index}" ${index === target ? 'selected' : ''}>Semester ${index + 1} · ${countCredits(semester.courses)} / ${semester.cap} credits</option>`).join('');
+    select.innerHTML = state.semesters.map((semester, index) => {
+      const term = semester.term || defaultTermForIndex(index);
+      const offering = knownTermSet.has(term) ? getOffering(course, term) : null;
+      const suffix = offering ? (offering.offered === true ? ' · Offered' : offering.offered === 'check' ? ' · Check BBS' : ' · Not offered') : '';
+      return `<option value="${index}" ${index === target ? 'selected' : ''}>Semester ${index + 1} (${escapeHtml(term)}) · ${countCredits(semester.courses)} / ${semester.cap} cr${suffix}</option>`;
+    }).join('');
     $('#assign-course').textContent = existing === null ? 'Add to plan' : `Move from semester ${existing + 1}`;
     $('#add-course-task').dataset.addTask = `Review ${course.code}: ${course.title} and its official outline.`;
     if (open && !$('#course-dialog').open) $('#course-dialog').showModal();
@@ -498,7 +690,7 @@
       { name: 'Core methods', codes: ['CSE710', 'CSE713', 'CSE715', 'CSE752', 'CSE758', 'CSE709', 'CSE718'] },
       { name: 'Advanced AI', codes: ['CSE751', 'CSE753', 'CSE754', 'CSE755', 'CSE762', 'CSE720', 'CSE732'] },
       { name: 'Systems and domains', codes: ['CSE757', 'CSE759', 'CSE761', 'CSE763', 'CSE705', 'CSE731'] },
-      { name: 'Research and thesis', codes: ['CSE791', 'CSE700', 'CSE700A', 'CSE700B'] }
+      { name: 'Research and thesis', codes: ['CSE791', 'CSE700', 'CSE700A', 'CSE700B', 'CSE798'] }
     ];
     const stages = baseStages.map(stage => ({ ...stage, courses: stage.codes.map(code => visible.get(code)).filter(Boolean) }));
     const remainingOutside = courses.filter(course => course.type === 'outside' && !stages.some(stage => stage.codes.includes(course.code)));
@@ -554,7 +746,7 @@
 
   function renderSkillsGraph() {
     const svg = $('#skills-graph');
-    const courses = visibleCourses(true).filter(course => course.code !== 'CSE700');
+    const courses = visibleCourses(true).filter(course => !['CSE700', 'CSE798'].includes(course.code));
     const selectedTopics = selectedTopicIds();
     const leftX = 28, leftW = 438, rightX = 1510, rightW = 540, nodeH = 40, rowStep = 49;
     let topicY = 42;
@@ -763,18 +955,33 @@
     const query = ($('#table-search').value || '').trim().toLowerCase();
     const available = visibleCourses(true);
     const courses = available.filter(course => {
+      if (!matchesOfferingFilter(course, tableOfferingFilter)) return false;
       if (!query) return true;
       const topics = topicsFor(course).join(' ');
-      return `${course.code} ${course.title} ${course.sourceGroup} ${topics}`.toLowerCase().includes(query);
+      const offering = getOffering(course);
+      const offeringText = offering ? `${offering.faculty || ''} ${formatFullSchedule(offering)}` : '';
+      return `${course.code} ${course.title} ${course.sourceGroup} ${topics} ${offeringText}`.toLowerCase().includes(query);
     });
-    $('#table-count').textContent = query ? `Showing ${courses.length} of ${available.length} courses` : `${available.length} courses available`;
+    const offeredCount = available.filter(course => getOffering(course)?.offered === true).length;
+    $('#table-count').textContent = query || tableOfferingFilter !== 'all'
+      ? `Showing ${courses.length} of ${available.length} courses (${offeredCount} offered in Spring 2027)`
+      : `${available.length} courses available · ${offeredCount} offered in Spring 2027`;
     const rows = courses.map(course => {
       const location = currentLocation(course.code);
-      const status = location === null ? 'Not planned' : `Semester ${location + 1}`;
+      const termLabel = location === null ? '' : (state.semesters[location]?.term || defaultTermForIndex(location));
+      const status = location === null ? 'Not planned' : `Semester ${location + 1} (${termLabel})`;
       const selected = selectedCourses.has(course.code);
-      return `<tr class="course-data-row${location !== null ? ' is-planned' : ''}${selected ? ' is-selected' : ''}"><th scope="row"><button class="course-row-button" type="button" data-select-course="${escapeHtml(course.code)}" aria-pressed="${selected}">${escapeHtml(course.code)}</button><button class="table-detail-button" type="button" data-course-details="${escapeHtml(course.code)}">Details</button></th><td>${escapeHtml(course.title)}</td><td>${course.credits}</td><td>${escapeHtml(course.type === 'outside' ? course.sourceGroup : course.type === 'datascience' ? 'Data Science' : course.type === 'required' ? 'Mandatory' : 'Thesis')}</td><td>${escapeHtml(status)}</td></tr>`;
+      const offering = getOffering(course);
+      const offeringCell = offering?.offered === true
+        ? '<span class="offering-badge is-offered">Offered</span>'
+        : offering?.offered === 'check'
+          ? '<span class="offering-badge is-check">Check BBS</span>'
+          : '<span class="offering-badge is-not-offered">Not offered</span>';
+      const scheduleCell = formatFullSchedule(offering);
+      const groupLabel = course.type === 'outside' ? course.sourceGroup : course.type === 'datascience' ? 'Data Science' : course.type === 'required' ? 'Mandatory' : (course.sourceGroup === 'Project' ? 'Project' : 'Thesis');
+      return `<tr class="course-data-row${location !== null ? ' is-planned' : ''}${selected ? ' is-selected' : ''}"><th scope="row"><button class="course-row-button" type="button" data-select-course="${escapeHtml(course.code)}" aria-pressed="${selected}">${escapeHtml(course.code)}</button><button class="table-detail-button" type="button" data-course-details="${escapeHtml(course.code)}">Details</button></th><td>${escapeHtml(course.title)}</td><td>${course.credits}</td><td>${escapeHtml(groupLabel)}</td><td>${offeringCell}</td><td class="table-schedule-cell">${escapeHtml(scheduleCell)}</td><td>${escapeHtml(status)}</td></tr>`;
     }).join('');
-    $('#course-table').innerHTML = `<table class="course-data-table"><thead><tr><th scope="col">Code</th><th scope="col">Course</th><th scope="col">Credits</th><th scope="col">Group</th><th scope="col">In this plan</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No courses match that filter.</td></tr>'}</tbody></table>`;
+    $('#course-table').innerHTML = `<table class="course-data-table"><thead><tr><th scope="col">Code</th><th scope="col">Course</th><th scope="col">Credits</th><th scope="col">Group</th><th scope="col">Spring 2027</th><th scope="col">Faculty &amp; routine (Sp 27)</th><th scope="col">In this plan</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No courses match that filter.</td></tr>'}</tbody></table>`;
     applyDiagramZoom('table');
   }
 
@@ -835,10 +1042,20 @@
       event.preventDefault();
       adjustDiagramZoom(target, event.deltaY < 0 ? 'in' : 'out');
     }, { passive: false });
-    $$('.filter-chip').forEach(button => button.addEventListener('click', () => {
+    $$('[data-filter]').forEach(button => button.addEventListener('click', () => {
       catalogFilter = button.dataset.filter;
-      $$('.filter-chip').forEach(chip => { const active = chip === button; chip.classList.toggle('is-active', active); chip.setAttribute('aria-pressed', String(active)); });
+      $$('[data-filter]').forEach(chip => { const active = chip === button; chip.classList.toggle('is-active', active); chip.setAttribute('aria-pressed', String(active)); });
       renderCatalog();
+    }));
+    $$('[data-offering-filter]').forEach(button => button.addEventListener('click', () => {
+      offeringFilter = button.dataset.offeringFilter;
+      $$('[data-offering-filter]').forEach(chip => { const active = chip === button; chip.classList.toggle('is-active', active); chip.setAttribute('aria-pressed', String(active)); });
+      renderCatalog();
+    }));
+    $$('[data-table-offering]').forEach(button => button.addEventListener('click', () => {
+      tableOfferingFilter = button.dataset.tableOffering;
+      $$('[data-table-offering]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      renderCourseTable();
     }));
 
     $('#course-search').addEventListener('input', renderCatalog);
@@ -886,12 +1103,24 @@
 
     $('#semester-grid').addEventListener('change', event => {
       const capInput = event.target.closest('[data-cap]');
-      if (!capInput) return;
-      const index = Number(capInput.dataset.cap);
-      state.semesters[index].cap = Math.max(0, Math.min(36, Number.parseInt(capInput.value, 10) || 0));
-      markCustom();
-      statusMessage = `Semester ${index + 1} warning cap updated`;
-      saveState();
+      if (capInput) {
+        const index = Number(capInput.dataset.cap);
+        state.semesters[index].cap = Math.max(0, Math.min(36, Number.parseInt(capInput.value, 10) || 0));
+        markCustom();
+        statusMessage = `Semester ${index + 1} warning cap updated`;
+        saveState();
+        return;
+      }
+      const termSelect = event.target.closest('[data-term]');
+      if (termSelect) {
+        const index = Number(termSelect.dataset.term);
+        const term = termSelect.value;
+        if (!termOptions.includes(term)) return;
+        state.semesters[index].term = term;
+        markCustom();
+        statusMessage = `Semester ${index + 1} set to ${term}`;
+        saveState();
+      }
     });
     $('#semester-grid').addEventListener('click', event => {
       const remove = event.target.closest('[data-remove-course]');
