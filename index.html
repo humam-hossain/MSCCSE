@@ -112,6 +112,34 @@
           <div class="validation-panel" id="validation-panel" aria-live="polite"></div>
         </div>
       </div>
+
+      <section class="week-plan-panel" id="week-plan" aria-labelledby="week-plan-title">
+        <div class="week-plan-header">
+          <div class="week-plan-copy">
+            <h3 id="week-plan-title">Weekly timeline</h3>
+            <p id="week-plan-subtitle">Compare class days, teachers, and overlapping slots for your planned term. Click an alternate section on a multi-section course to switch it.</p>
+          </div>
+          <div class="week-plan-controls">
+            <label class="week-semester-control" for="week-semester-select">
+              <span>Term</span>
+              <select id="week-semester-select" aria-label="Choose semester for weekly timeline"></select>
+            </label>
+            <div class="segmented" role="group" aria-label="Weekly timeline scope">
+              <button type="button" data-week-scope="plan" aria-pressed="true">My semester</button>
+              <button type="button" data-week-scope="all" aria-pressed="false">All Sp 27</button>
+            </div>
+            <div class="week-conflict-status" id="week-conflict-status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="week-legend" aria-label="Weekly timeline legend">
+          <span><i class="week-swatch weekend"></i>Weekend day (Fri–Sat)</span>
+          <span><i class="week-swatch active"></i>Active section</span>
+          <span><i class="week-swatch alt"></i>Alternate section (click to switch)</span>
+          <span><i class="week-swatch conflict"></i>Time conflict</span>
+        </div>
+        <div class="week-grid-wrap" id="week-grid-wrap"></div>
+        <div class="week-flexible-strip" id="week-flexible-strip" hidden></div>
+      </section>
     </section>
 
     <section id="explorer" class="explorer" aria-labelledby="explorer-title">
@@ -253,7 +281,7 @@
     </section>
 
     <footer class="page-footer">
-      <p>Official programme structure checked 25 November 2026; Spring 2027 course list &amp; routine updated 18 December 2026 from <a href="assets/Spring%2027%20Postgraduate%20Courses%20V1.pdf" target="_blank" rel="noopener noreferrer">Spring 27 Postgraduate Courses V1.pdf</a>. Course descriptions and links are based on BRAC CSE pages; sequencing, coverage, and recommendations are personal guidance.</p>
+      <p>Official programme structure checked 25 November 2026; Spring 2027 course list &amp; routine updated 25 December 2026 from <a href="assets/Spring%2027%20Postgraduate%20Courses%20V1.pdf" target="_blank" rel="noopener noreferrer">Spring 27 Postgraduate Courses V1.pdf</a>. Course descriptions and links are based on BRAC CSE pages; sequencing, coverage, and recommendations are personal guidance.</p>
       <a href="https://cse.bracu.ac.bd/postgraduate/program" target="_blank" rel="noopener noreferrer">BRAC CSE postgraduate programme ↗</a>
     </footer>
   </main>

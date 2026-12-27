@@ -16,6 +16,8 @@
   const defaultTerms = DATA.program.defaultTerms || ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Spring 2028'];
   const primaryTerm = knownSemesters[0]?.id || 'Spring 2027';
   const bracTerms = ['Spring', 'Summer', 'Fall'];
+  const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const WEEKEND_DAYS = new Set(['Friday', 'Saturday']);
   let selectedCourses = new Set();
   let selectedTopic = null;
   let dialogCode = null;
@@ -24,6 +26,8 @@
   let tableOfferingFilter = 'all';
   let graphScope = 'plan';
   let skillLens = 'all';
+  let weekScope = 'plan';
+  let weekSemesterIndex = null;
   let activeExplorerTab = 'skills';
   const diagramZoom = { skills: 1, dependencies: 1, venn: 1, matrix: 1, table: 1 };
   let draggingCode = null;
@@ -58,6 +62,7 @@
       checks: {},
       customTasks: [],
       selectedCourses: ['CSE752', 'CSE754'],
+      selectedSections: {},
       vennCourses: planVennCourses,
       preset: plan.id
     };
@@ -88,6 +93,9 @@
       checks: candidate.checks && typeof candidate.checks === 'object' ? candidate.checks : {},
       customTasks: Array.isArray(candidate.customTasks) ? candidate.customTasks.filter(task => task && typeof task.text === 'string').slice(0, 150) : [],
       selectedCourses: Array.isArray(candidate.selectedCourses) ? candidate.selectedCourses.filter(code => byCode.has(code)) : Array.isArray(candidate.overlapCodes) ? candidate.overlapCodes.filter(code => byCode.has(code)) : ['CSE752', 'CSE754'],
+      selectedSections: candidate.selectedSections && typeof candidate.selectedSections === 'object'
+        ? Object.fromEntries(Object.entries(candidate.selectedSections).filter(([code, slot]) => byCode.has(code) && typeof slot === 'string' && slot.includes('|')))
+        : {},
       vennCourses: [...new Set((Array.isArray(candidate.vennCourses) ? candidate.vennCourses : (planVennCourses.length >= 2 ? planVennCourses : candidate.selectedCourses || ['CSE752', 'CSE754'])).filter(code => {
         const course = byCode.get(code);
         return course && Object.keys(course.topics || {}).length > 0;
@@ -214,25 +222,137 @@
     return `${section.day}|${section.time}`;
   }
 
+  function parseTimeMinutes(timeStr) {
+    const match = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+    if (!match) return null;
+    let hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    const meridiem = match[3].toLowerCase();
+    if (meridiem === 'pm' && hours !== 12) hours += 12;
+    if (meridiem === 'am' && hours === 12) hours = 0;
+    return hours * 60 + minutes;
+  }
+
+  function formatSlotShort(day, time) {
+    if (!day || day === 'N/A') return time && time !== 'N/A' ? `${time} (day TBA)` : 'No fixed slot';
+    return time && time !== 'N/A' ? `${shortDay(day)} ${time}` : shortDay(day);
+  }
+
+  function teacherDisplayName(section) {
+    const base = section?.facultyName || section?.faculty || 'Faculty TBA';
+    const secMatch = String(section?.faculty || '').match(/\((Sec\s*\d+)\)/i);
+    if (secMatch && !base.toLowerCase().includes(secMatch[1].toLowerCase())) {
+      return `${base} · ${secMatch[1]}`;
+    }
+    return base;
+  }
+
+  function groupSectionsBySlot(offering) {
+    const slotsMap = new Map();
+    const flexMap = new Map();
+    if (!offering || offering.offered !== true || !Array.isArray(offering.sections)) {
+      return { slots: [], flexible: [] };
+    }
+    for (const section of offering.sections) {
+      const teacher = {
+        short: section.faculty || section.facultyName || 'TBA',
+        name: teacherDisplayName(section)
+      };
+      const key = sectionSlotKey(section);
+      if (key) {
+        if (!slotsMap.has(key)) {
+          slotsMap.set(key, {
+            key,
+            day: section.day,
+            time: section.time,
+            label: formatSlotShort(section.day, section.time),
+            teachers: []
+          });
+        }
+        const entry = slotsMap.get(key);
+        if (!entry.teachers.some(existing => existing.name === teacher.name)) {
+          entry.teachers.push(teacher);
+        }
+      } else {
+        const flexTime = section.time && section.time !== 'N/A' ? section.time : 'N/A';
+        const flexKey = `N/A|${flexTime}`;
+        if (!flexMap.has(flexKey)) {
+          flexMap.set(flexKey, {
+            key: flexKey,
+            day: 'N/A',
+            time: flexTime,
+            label: formatSlotShort('N/A', flexTime),
+            teachers: []
+          });
+        }
+        const entry = flexMap.get(flexKey);
+        if (!entry.teachers.some(existing => existing.name === teacher.name)) {
+          entry.teachers.push(teacher);
+        }
+      }
+    }
+    const slots = [...slotsMap.values()].sort((a, b) => {
+      const dayDiff = WEEK_DAYS.indexOf(a.day) - WEEK_DAYS.indexOf(b.day);
+      if (dayDiff !== 0) return dayDiff;
+      return (parseTimeMinutes(a.time) ?? 9999) - (parseTimeMinutes(b.time) ?? 9999);
+    });
+    const flexible = [...flexMap.values()].sort((a, b) => (parseTimeMinutes(a.time) ?? 9999) - (parseTimeMinutes(b.time) ?? 9999));
+    return { slots, flexible };
+  }
+
+  function sectionTeachersLabel(slot) {
+    if (!slot || !Array.isArray(slot.teachers) || !slot.teachers.length) return 'Faculty TBA';
+    return slot.teachers.map(teacher => teacher.name).join(', ');
+  }
+
+  function allTimeRows(term = primaryTerm) {
+    const times = new Set();
+    for (const course of DATA.courses) {
+      const offering = getOffering(course, term);
+      if (!offering || offering.offered !== true) continue;
+      for (const slot of groupSectionsBySlot(offering).slots) {
+        if (slot.time && slot.time !== 'N/A') times.add(slot.time);
+      }
+    }
+    if (!times.size) return ['2:00pm', '6:30pm'];
+    return [...times].sort((a, b) => (parseTimeMinutes(a) ?? 9999) - (parseTimeMinutes(b) ?? 9999));
+  }
+
   function formatCompactSchedule(offering) {
     if (!offering || offering.offered !== true || !Array.isArray(offering.sections)) return '';
-    const slots = [...new Set(offering.sections.map(sectionSlotKey).filter(Boolean))];
+    const { slots } = groupSectionsBySlot(offering);
     if (!slots.length) return 'N/A slot';
-    return slots.map(slot => {
-      const [day, time] = slot.split('|');
-      return `${shortDay(day)} ${time}`;
-    }).join(' / ');
+    return slots.map(slot => slot.label).join(' / ');
   }
 
   function formatFullSchedule(offering) {
     if (!offering) return '—';
     if (offering.offered === false) return 'Not offered';
     if (offering.offered === 'check') return 'Check BBS';
-    if (!Array.isArray(offering.sections) || !offering.sections.length) return offering.faculty || 'Offered';
-    return offering.sections.map(section => {
-      const slot = section.day && section.day !== 'N/A' ? `${shortDay(section.day)} ${section.time}` : 'N/A';
-      return `${section.faculty} (${slot})`;
-    }).join('; ');
+    const { slots, flexible } = groupSectionsBySlot(offering);
+    const all = [...slots, ...flexible];
+    if (!all.length) return offering.faculty || 'Offered';
+    return all.map(slot => `${slot.label}: ${sectionTeachersLabel(slot)}`).join(' · ');
+  }
+
+  function renderScheduleRowsHtml(offering, options = {}) {
+    const { activeSlotKey = null, showActiveTag = false, compact = false } = options;
+    if (!offering || offering.offered !== true) return '';
+    const { slots, flexible } = groupSectionsBySlot(offering);
+    const entries = [...slots, ...flexible];
+    if (!entries.length) {
+      return offering.faculty
+        ? `<div class="course-schedule-row"><span class="course-schedule-teachers">${escapeHtml(offering.faculty)}</span></div>`
+        : '';
+    }
+    return entries.map(entry => {
+      const isTimed = entry.day !== 'N/A';
+      const isActive = showActiveTag && isTimed && activeSlotKey === entry.key;
+      const isAlt = showActiveTag && isTimed && activeSlotKey && activeSlotKey !== entry.key;
+      const rowClass = `course-schedule-row${compact ? ' is-compact' : ''}${isActive ? ' is-active-slot' : ''}${isAlt ? ' is-alt-slot' : ''}`;
+      const timeLabel = isActive ? `${entry.label} · Active` : entry.label;
+      return `<div class="${rowClass}"><span class="course-schedule-time">${escapeHtml(timeLabel)}</span><span class="course-schedule-teachers">${escapeHtml(sectionTeachersLabel(entry))}</span></div>`;
+    }).join('');
   }
 
   function offeringStatusBadge(course, term = primaryTerm, verbose = false) {
@@ -245,10 +365,123 @@
     return '';
   }
 
+  function hasZeroConflictAssignment(timedCourses) {
+    function canAssign(index, used) {
+      if (index === timedCourses.length) return true;
+      for (const slot of timedCourses[index].slots) {
+        if (!used.has(slot.key)) {
+          used.add(slot.key);
+          if (canAssign(index + 1, used)) return true;
+          used.delete(slot.key);
+        }
+      }
+      return false;
+    }
+    return timedCourses.length <= 1 || canAssign(0, new Set());
+  }
+
+  function resolveSemesterSectionChoices(semester) {
+    const result = {
+      assignments: new Map(),
+      flexibleItems: [],
+      slotMap: new Map(),
+      conflictSlots: new Set(),
+      conflictPairs: [],
+      canResolveBySwitching: false,
+      hasPinnedChoice: false
+    };
+    if (!semester || !knownTermSet.has(semester.term)) return result;
+
+    const timedItems = [];
+    const selectedSections = state.selectedSections || {};
+    for (const code of semester.courses) {
+      const course = byCode.get(code);
+      if (!course) continue;
+      const offering = getOffering(course, semester.term);
+      if (!offering || offering.offered !== true) continue;
+      const { slots, flexible } = groupSectionsBySlot(offering);
+      if (flexible.length) {
+        for (const flex of flexible) {
+          result.flexibleItems.push({ code, course, offering, slot: flex });
+        }
+      }
+      if (!slots.length) continue;
+      const pinnedKey = selectedSections[code];
+      const matchedPinned = pinnedKey && slots.some(slot => slot.key === pinnedKey) ? pinnedKey : null;
+      if (matchedPinned) result.hasPinnedChoice = true;
+      timedItems.push({ code, course, offering, slots, flexible, pinnedKey: matchedPinned });
+    }
+
+    // Choose slots for unpinned courses while honoring pinned ones.
+    const chosen = new Map();
+    const usedCounts = new Map();
+    const pinnedItems = timedItems.filter(item => item.pinnedKey);
+    const unpinnedItems = timedItems.filter(item => !item.pinnedKey).sort((a, b) => a.slots.length - b.slots.length);
+
+    for (const item of pinnedItems) {
+      chosen.set(item.code, item.pinnedKey);
+      usedCounts.set(item.pinnedKey, (usedCounts.get(item.pinnedKey) || 0) + 1);
+    }
+
+    let bestAssignment = null;
+    let bestScore = Infinity;
+    function search(index, clashScore) {
+      if (clashScore >= bestScore) return;
+      if (index === unpinnedItems.length) {
+        bestScore = clashScore;
+        bestAssignment = new Map(chosen);
+        return;
+      }
+      const item = unpinnedItems[index];
+      for (const slot of item.slots) {
+        const currentCount = usedCounts.get(slot.key) || 0;
+        chosen.set(item.code, slot.key);
+        usedCounts.set(slot.key, currentCount + 1);
+        search(index + 1, clashScore + currentCount);
+        if (bestScore === 0) return;
+        usedCounts.set(slot.key, currentCount);
+        chosen.delete(item.code);
+      }
+    }
+    search(0, 0);
+
+    const finalChoice = bestAssignment || chosen;
+    for (const item of timedItems) {
+      const slotKey = finalChoice.get(item.code) || item.slots[0].key;
+      const activeSlot = item.slots.find(slot => slot.key === slotKey) || item.slots[0];
+      const entry = {
+        code: item.code,
+        course: item.course,
+        offering: item.offering,
+        slotKey: activeSlot.key,
+        slot: activeSlot,
+        slots: item.slots,
+        flexible: item.flexible,
+        pinned: Boolean(item.pinnedKey)
+      };
+      result.assignments.set(item.code, entry);
+      if (!result.slotMap.has(activeSlot.key)) result.slotMap.set(activeSlot.key, []);
+      result.slotMap.get(activeSlot.key).push(entry);
+    }
+
+    for (const [slotKey, entries] of result.slotMap.entries()) {
+      const uniqueCodes = [...new Set(entries.map(item => item.code))];
+      if (uniqueCodes.length > 1) {
+        result.conflictSlots.add(slotKey);
+        const [day, time] = slotKey.split('|');
+        result.conflictPairs.push({ slotKey, label: formatSlotShort(day, time), codes: uniqueCodes });
+      }
+    }
+
+    if (result.conflictSlots.size > 0) {
+      result.canResolveBySwitching = hasZeroConflictAssignment(timedItems);
+    }
+    return result;
+  }
+
   function findSemesterScheduleIssues(semester) {
-    const issues = { notOffered: [], checkBbs: [], hasTimeClash: false, clashDetails: [] };
+    const issues = { notOffered: [], checkBbs: [], hasTimeClash: false, clashDetails: [], canResolveBySwitching: false };
     if (!semester || !knownTermSet.has(semester.term)) return issues;
-    const timedCourses = [];
     for (const code of semester.courses) {
       const course = byCode.get(code);
       if (!course) continue;
@@ -257,41 +490,13 @@
         issues.notOffered.push(code);
       } else if (offering.offered === 'check') {
         issues.checkBbs.push(code);
-      } else if (offering.offered === true && Array.isArray(offering.sections)) {
-        const slots = [...new Set(offering.sections.map(sectionSlotKey).filter(Boolean))];
-        if (slots.length) timedCourses.push({ code, slots });
       }
     }
-    function canAssign(index, used) {
-      if (index === timedCourses.length) return true;
-      for (const slot of timedCourses[index].slots) {
-        if (!used.has(slot)) {
-          used.add(slot);
-          if (canAssign(index + 1, used)) return true;
-          used.delete(slot);
-        }
-      }
-      return false;
-    }
-    if (timedCourses.length > 1 && !canAssign(0, new Set())) {
+    const resolved = resolveSemesterSectionChoices(semester);
+    if (resolved.conflictPairs.length) {
       issues.hasTimeClash = true;
-      const bySlot = new Map();
-      for (const item of timedCourses) {
-        if (item.slots.length === 1) {
-          const slot = item.slots[0];
-          if (!bySlot.has(slot)) bySlot.set(slot, []);
-          bySlot.get(slot).push(item.code);
-        }
-      }
-      for (const [slot, codes] of bySlot.entries()) {
-        if (codes.length > 1) {
-          const [day, time] = slot.split('|');
-          issues.clashDetails.push(`${codes.join(' & ')} (${shortDay(day)} ${time})`);
-        }
-      }
-      if (!issues.clashDetails.length) {
-        issues.clashDetails.push(timedCourses.map(item => item.code).join(', '));
-      }
+      issues.canResolveBySwitching = resolved.canResolveBySwitching;
+      issues.clashDetails = resolved.conflictPairs.map(pair => `${pair.codes.join(' & ')} (${pair.label})`);
     }
     return issues;
   }
@@ -327,18 +532,21 @@
       ${courses.map(course => {
         const location = currentLocation(course.code);
         const offering = getOffering(course);
-        const compactSlot = formatCompactSchedule(offering);
         const badge = offeringStatusBadge(course);
         const status = location === null
           ? (course.type === 'datascience' && course.recommended ? '<span class="inline-status recommended">Recommended</span>' : '')
           : `<span class="inline-status">S${location + 1}</span>`;
         const metaHtml = [
           `<span>${escapeHtml(course.sourceGroup || course.category)}</span>`,
-          badge,
-          compactSlot ? `<span class="course-option-slot">${escapeHtml(compactSlot)}</span>` : ''
+          badge
         ].filter(Boolean).join('');
+        const scheduleHtml = offering?.offered === true
+          ? `<span class="course-option-schedule">${renderScheduleRowsHtml(offering, { compact: true })}</span>`
+          : offering?.offered === 'check'
+            ? '<span class="course-option-schedule"><span class="course-schedule-note">Confirm faculty &amp; routine with BBS</span></span>'
+            : '';
         return `<button type="button" class="course-option${selectedCourses.has(course.code) ? ' is-selected' : ''}" data-open-course="${escapeHtml(course.code)}" draggable="true" data-drag-code="${escapeHtml(course.code)}">
-          <span class="course-option-copy"><span class="course-option-code">${escapeHtml(course.code)} · ${course.credits} cr</span><span class="course-option-title">${escapeHtml(course.title)}</span><span class="course-option-meta">${metaHtml}</span></span>${status}
+          <span class="course-option-copy"><span class="course-option-code">${escapeHtml(course.code)} · ${course.credits} cr</span><span class="course-option-title">${escapeHtml(course.title)}</span><span class="course-option-meta">${metaHtml}</span>${scheduleHtml}</span>${status}
         </button>`;
       }).join('')}
     `).join('');
@@ -350,25 +558,41 @@
       const term = semester.term || defaultTermForIndex(index);
       const termKnown = knownTermSet.has(term);
       const shortTerm = knownTermShort.get(term) || term;
+      const resolved = termKnown ? resolveSemesterSectionChoices(semester) : null;
+      const conflictCodes = new Set();
+      if (resolved) {
+        for (const pair of resolved.conflictPairs) {
+          pair.codes.forEach(code => conflictCodes.add(code));
+        }
+      }
       const coursesHtml = semester.courses.length ? semester.courses.map(code => {
         const course = byCode.get(code);
         if (!course) return '';
         let offeringTag = '';
+        let scheduleBlock = '';
+        const isConflict = conflictCodes.has(code);
         if (termKnown) {
           const offering = getOffering(course, term);
+          const assigned = resolved?.assignments.get(code) || null;
           if (offering?.offered === true) {
-            const slot = formatCompactSchedule(offering);
-            offeringTag = `<span class="course-tag offering-ok">${escapeHtml(slot ? `${shortTerm} · ${slot}` : `Offered ${shortTerm}`)}</span>`;
+            const slotSummary = assigned ? assigned.slot.label : formatCompactSchedule(offering);
+            offeringTag = isConflict
+              ? `<span class="course-tag offering-conflict">Clash · ${escapeHtml(slotSummary)}</span>`
+              : `<span class="course-tag offering-ok">${escapeHtml(slotSummary ? `${shortTerm} · ${slotSummary}` : `Offered ${shortTerm}`)}</span>`;
+            const showActiveTag = Boolean(assigned && assigned.slots.length > 1);
+            scheduleBlock = `<div class="planned-course-schedule">${renderScheduleRowsHtml(offering, { activeSlotKey: assigned?.slotKey || null, showActiveTag })}</div>`;
           } else if (offering?.offered === 'check') {
             offeringTag = `<span class="course-tag offering-check">Check BBS (${escapeHtml(shortTerm)})</span>`;
+            scheduleBlock = `<div class="planned-course-schedule"><div class="course-schedule-row"><span class="course-schedule-note">Confirm schedule with Business School</span></div></div>`;
           } else {
             offeringTag = `<span class="course-tag offering-miss">Not in ${escapeHtml(shortTerm)}</span>`;
           }
         }
-        return `<article class="planned-course is-planned${selectedCourses.has(code) ? ' is-selected' : ''}" draggable="true" data-drag-code="${escapeHtml(code)}">
+        return `<article class="planned-course is-planned${selectedCourses.has(code) ? ' is-selected' : ''}${isConflict ? ' is-conflict' : ''}" draggable="true" data-drag-code="${escapeHtml(code)}">
           <button class="planned-course-main" type="button" data-select-course="${escapeHtml(code)}" aria-pressed="${selectedCourses.has(code)}" aria-label="Select ${escapeHtml(code)} ${escapeHtml(course.title)}"><b>${escapeHtml(code)} · ${course.credits} cr</b><span>${escapeHtml(course.title)}</span></button>
           <div class="planned-course-actions"><button class="course-detail-action" type="button" data-course-details="${escapeHtml(code)}">Details</button><button class="course-remove" type="button" data-remove-course="${escapeHtml(code)}" aria-label="Remove ${escapeHtml(code)} from plan" title="Remove from plan">×</button></div>
           <div class="planned-course-tags">${courseTag(course)}${offeringTag}</div>
+          ${scheduleBlock}
         </article>`;
       }).join('') : '<div class="semester-empty">Drag or add a course here</div>';
       const last = index === state.semesters.length - 1;
@@ -391,6 +615,245 @@
         if (code) moveCourse(code, Number(zone.dataset.dropTarget));
       });
     });
+  }
+
+  function defaultWeekSemesterIndex() {
+    const knownIndex = state.semesters.findIndex(sem => knownTermSet.has(sem.term));
+    return knownIndex >= 0 ? knownIndex : 0;
+  }
+
+  function renderWeekPlan() {
+    const select = $('#week-semester-select');
+    const gridWrap = $('#week-grid-wrap');
+    const flexStrip = $('#week-flexible-strip');
+    const statusEl = $('#week-conflict-status');
+    const subtitleEl = $('#week-plan-subtitle');
+    if (!select || !gridWrap || !flexStrip || !statusEl || !subtitleEl) return;
+
+    if (weekSemesterIndex === null || weekSemesterIndex < 0 || weekSemesterIndex >= state.semesters.length) {
+      weekSemesterIndex = defaultWeekSemesterIndex();
+    }
+
+    select.innerHTML = state.semesters.map((sem, index) => {
+      const term = sem.term || defaultTermForIndex(index);
+      const count = sem.courses.length;
+      return `<option value="${index}" ${index === weekSemesterIndex ? 'selected' : ''}>S${index + 1} · ${escapeHtml(term)} (${count})</option>`;
+    }).join('');
+
+    $$('[data-week-scope]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.weekScope === weekScope));
+    });
+
+    const semester = state.semesters[weekSemesterIndex];
+    const term = semester?.term || defaultTermForIndex(weekSemesterIndex);
+    const termKnown = knownTermSet.has(term);
+    const routineTerm = termKnown ? term : primaryTerm;
+    const semLabel = `S${weekSemesterIndex + 1}`;
+    const shortTerm = knownTermShort.get(routineTerm) || routineTerm;
+    const resolved = termKnown ? resolveSemesterSectionChoices(semester) : null;
+    const timeRows = allTimeRows(routineTerm);
+
+    // Status & subtitle
+    if (weekScope === 'plan' && !termKnown) {
+      subtitleEl.textContent = `${semLabel} is set to ${term}, which does not have a published weekly routine yet. Switch to All Sp 27 or choose a ${primaryTerm} semester.`;
+      statusEl.className = 'week-conflict-status is-muted';
+      statusEl.textContent = `No published routine for ${term}`;
+      gridWrap.innerHTML = `<div class="week-empty-state"><p><b>No weekly routine published for ${escapeHtml(term)}.</b> You can preview the published ${escapeHtml(primaryTerm)} schedule or pick your ${escapeHtml(primaryTerm)} semester.</p><button type="button" class="button button-outline button-small" data-week-switch-all>Show all ${escapeHtml(shortTerm)} classes</button></div>`;
+      flexStrip.hidden = true;
+      flexStrip.innerHTML = '';
+      return;
+    }
+
+    if (weekScope === 'plan') {
+      const activeCount = resolved.assignments.size;
+      const conflictCount = resolved.conflictPairs.length;
+      const pinnedNote = resolved.hasPinnedChoice ? ' Custom section choices are pinned.' : '';
+      subtitleEl.textContent = `Showing Semester ${weekSemesterIndex + 1} (${term}) across Saturday–Friday (Bangladesh weekend: Fri–Sat). Click any dashed alternate section to switch.${pinnedNote}`;
+      if (!activeCount) {
+        statusEl.className = 'week-conflict-status is-muted';
+        statusEl.textContent = `No fixed weekly classes in ${semLabel}`;
+      } else if (conflictCount === 0) {
+        statusEl.className = 'week-conflict-status ok';
+        statusEl.textContent = `No time conflicts · ${activeCount} timed course${activeCount === 1 ? '' : 's'}`;
+      } else if (resolved.canResolveBySwitching) {
+        const details = resolved.conflictPairs.map(pair => `${pair.codes.join(' & ')} (${pair.label})`).join('; ');
+        statusEl.className = 'week-conflict-status warning';
+        statusEl.innerHTML = `<span>${conflictCount} conflict${conflictCount === 1 ? '' : 's'}: ${escapeHtml(details)} · switch section to resolve</span>${resolved.hasPinnedChoice ? ' <button type="button" class="week-reset-btn" data-reset-sections>Reset auto</button>' : ''}`;
+      } else {
+        const details = resolved.conflictPairs.map(pair => `${pair.codes.join(' & ')} (${pair.label})`).join('; ');
+        statusEl.className = 'week-conflict-status error';
+        statusEl.textContent = `${conflictCount} conflict${conflictCount === 1 ? '' : 's'}: ${details}`;
+      }
+    } else {
+      const offeredCount = DATA.courses.filter(course => getOffering(course, routineTerm)?.offered === true).length;
+      subtitleEl.textContent = termKnown
+        ? `Showing all ${offeredCount} offered ${routineTerm} courses. Solid green cards are active in ${semLabel}; dashed cards show alternates; muted cards preview other offerings and flag clashes with ${semLabel}.`
+        : `Showing all ${offeredCount} offered ${routineTerm} courses. ${semLabel} (${term}) has no published routine yet, so no active semester clashes are highlighted.`;
+      if (termKnown && resolved.conflictPairs.length > 0) {
+        const details = resolved.conflictPairs.map(pair => `${pair.codes.join(' & ')} (${pair.label})`).join('; ');
+        statusEl.className = resolved.canResolveBySwitching ? 'week-conflict-status warning' : 'week-conflict-status error';
+        statusEl.innerHTML = `<span>${semLabel} has ${resolved.conflictPairs.length} conflict${resolved.conflictPairs.length === 1 ? '' : 's'}: ${escapeHtml(details)}</span>${resolved.hasPinnedChoice ? ' <button type="button" class="week-reset-btn" data-reset-sections>Reset auto</button>' : ''}`;
+      } else {
+        statusEl.className = 'week-conflict-status is-muted';
+        statusEl.textContent = `${offeredCount} courses in ${shortTerm}`;
+      }
+    }
+
+    // Build cell buckets: slotKey -> HTML card array
+    const cellActiveCards = new Map();
+    const cellAltCards = new Map();
+    const cellPreviewCards = new Map();
+    const pushCard = (map, key, html) => {
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(html);
+    };
+
+    const activeBySlot = resolved ? resolved.slotMap : new Map();
+
+    if (weekScope === 'plan') {
+      for (const entry of resolved.assignments.values()) {
+        const isConflict = resolved.conflictSlots.has(entry.slotKey);
+        const isSelected = selectedCourses.has(entry.code);
+        const isMulti = entry.slots.length > 1;
+        const badgeText = isConflict
+          ? 'Conflict'
+          : (entry.pinned ? 'Pinned' : (isMulti ? 'Active · alt available' : 'Active'));
+        const cardHtml = `<article class="week-card is-active${isConflict ? ' is-conflict' : ''}${isSelected ? ' is-selected' : ''}">
+          <button type="button" class="week-card-main" data-select-course="${escapeHtml(entry.code)}" aria-pressed="${isSelected}" aria-label="Select ${escapeHtml(entry.code)} ${escapeHtml(entry.course.title)}">
+            <span class="week-card-top"><b>${escapeHtml(entry.code)}</b><span class="week-card-pill${isConflict ? ' is-conflict' : ''}">${escapeHtml(badgeText)}</span></span>
+            <span class="week-card-title">${escapeHtml(entry.course.short || entry.course.title)}</span>
+            <span class="week-card-teachers">${escapeHtml(sectionTeachersLabel(entry.slot))}</span>
+          </button>
+          <button type="button" class="week-card-details" data-course-details="${escapeHtml(entry.code)}" aria-label="Details for ${escapeHtml(entry.code)}">Details</button>
+        </article>`;
+        pushCard(cellActiveCards, entry.slotKey, cardHtml);
+
+        for (const altSlot of entry.slots) {
+          if (altSlot.key === entry.slotKey) continue;
+          const clashesWith = (activeBySlot.get(altSlot.key) || []).filter(other => other.code !== entry.code).map(other => other.code);
+          const willClash = clashesWith.length > 0;
+          const altHint = willClash ? `Clashes with ${clashesWith.join(', ')}` : 'Alt · click to switch';
+          const altHtml = `<button type="button" class="week-card is-alt${willClash ? ' will-clash' : ''}" data-pick-section-course="${escapeHtml(entry.code)}" data-pick-section-slot="${escapeHtml(altSlot.key)}" title="Switch ${escapeHtml(entry.code)} to ${escapeHtml(altSlot.label)}">
+            <span class="week-card-top"><b>${escapeHtml(entry.code)}</b><span class="week-card-pill is-alt${willClash ? ' will-clash' : ''}">${escapeHtml(altHint)}</span></span>
+            <span class="week-card-title">${escapeHtml(entry.course.short || entry.course.title)}</span>
+            <span class="week-card-teachers">${escapeHtml(sectionTeachersLabel(altSlot))}</span>
+          </button>`;
+          pushCard(cellAltCards, altSlot.key, altHtml);
+        }
+      }
+    } else {
+      const activeCodesInSem = new Set(resolved ? [...resolved.assignments.keys()] : []);
+      for (const course of DATA.courses) {
+        const offering = getOffering(course, routineTerm);
+        if (!offering || offering.offered !== true) continue;
+        const { slots } = groupSectionsBySlot(offering);
+        if (!slots.length) continue;
+        const isInSem = activeCodesInSem.has(course.code);
+        const assigned = isInSem ? resolved.assignments.get(course.code) : null;
+        const isSelected = selectedCourses.has(course.code);
+        for (const slot of slots) {
+          if (isInSem && assigned && slot.key === assigned.slotKey) {
+            const isConflict = resolved.conflictSlots.has(slot.key);
+            const badgeText = isConflict ? 'Conflict' : `In ${semLabel}`;
+            const cardHtml = `<article class="week-card is-active${isConflict ? ' is-conflict' : ''}${isSelected ? ' is-selected' : ''}">
+              <button type="button" class="week-card-main" data-select-course="${escapeHtml(course.code)}" aria-pressed="${isSelected}">
+                <span class="week-card-top"><b>${escapeHtml(course.code)}</b><span class="week-card-pill${isConflict ? ' is-conflict' : ''}">${escapeHtml(badgeText)}</span></span>
+                <span class="week-card-title">${escapeHtml(course.short || course.title)}</span>
+                <span class="week-card-teachers">${escapeHtml(sectionTeachersLabel(slot))}</span>
+              </button>
+              <button type="button" class="week-card-details" data-course-details="${escapeHtml(course.code)}" aria-label="Details for ${escapeHtml(course.code)}">Details</button>
+            </article>`;
+            pushCard(cellActiveCards, slot.key, cardHtml);
+          } else if (isInSem && assigned) {
+            const clashesWith = (activeBySlot.get(slot.key) || []).filter(other => other.code !== course.code).map(other => other.code);
+            const willClash = clashesWith.length > 0;
+            const altHint = willClash ? `Clashes w/ ${clashesWith.join(', ')}` : `Alt · ${semLabel}`;
+            const altHtml = `<button type="button" class="week-card is-alt${willClash ? ' will-clash' : ''}" data-pick-section-course="${escapeHtml(course.code)}" data-pick-section-slot="${escapeHtml(slot.key)}" title="Switch ${escapeHtml(course.code)} to ${escapeHtml(slot.label)}">
+              <span class="week-card-top"><b>${escapeHtml(course.code)}</b><span class="week-card-pill is-alt${willClash ? ' will-clash' : ''}">${escapeHtml(altHint)}</span></span>
+              <span class="week-card-title">${escapeHtml(course.short || course.title)}</span>
+              <span class="week-card-teachers">${escapeHtml(sectionTeachersLabel(slot))}</span>
+            </button>`;
+            pushCard(cellAltCards, slot.key, altHtml);
+          } else {
+            const clashesWith = (activeBySlot.get(slot.key) || []).map(other => other.code);
+            const willClash = clashesWith.length > 0;
+            const previewPill = willClash ? `Clashes w/ ${clashesWith.join(', ')}` : 'Preview';
+            const previewHtml = `<article class="week-card is-preview${willClash ? ' will-clash' : ''}${isSelected ? ' is-selected' : ''}">
+              <button type="button" class="week-card-main" data-select-course="${escapeHtml(course.code)}" aria-pressed="${isSelected}">
+                <span class="week-card-top"><b>${escapeHtml(course.code)}</b><span class="week-card-pill is-preview${willClash ? ' will-clash' : ''}">${escapeHtml(previewPill)}</span></span>
+                <span class="week-card-title">${escapeHtml(course.short || course.title)}</span>
+                <span class="week-card-teachers">${escapeHtml(sectionTeachersLabel(slot))}</span>
+              </button>
+              <button type="button" class="week-card-details" data-course-details="${escapeHtml(course.code)}" aria-label="Details for ${escapeHtml(course.code)}">Details</button>
+            </article>`;
+            pushCard(cellPreviewCards, slot.key, previewHtml);
+          }
+        }
+      }
+    }
+
+    const headCols = WEEK_DAYS.map(day => {
+      const isWeekend = WEEKEND_DAYS.has(day);
+      const badge = isWeekend ? '<span class="week-day-badge">Weekend</span>' : '';
+      const sub = day === 'Friday' ? '<span class="week-day-note">No classes</span>' : '';
+      return `<th scope="col" class="${isWeekend ? 'is-weekend' : ''}"><span>${escapeHtml(shortDay(day))}</span>${badge}${sub}</th>`;
+    }).join('');
+
+    const bodyRows = timeRows.map(time => {
+      const cells = WEEK_DAYS.map(day => {
+        const key = `${day}|${time}`;
+        const isWeekend = WEEKEND_DAYS.has(day);
+        const activeList = cellActiveCards.get(key) || [];
+        const altList = cellAltCards.get(key) || [];
+        const previewList = cellPreviewCards.get(key) || [];
+        const conflictPair = resolved?.conflictPairs.find(pair => pair.slotKey === key) || null;
+        const hasConflict = Boolean(conflictPair);
+        const banner = hasConflict
+          ? `<div class="week-cell-conflict" role="alert">Conflict: ${escapeHtml(conflictPair.codes.join(' & '))}</div>`
+          : '';
+        const content = banner + activeList.join('') + altList.join('') + previewList.join('');
+        const emptyLabel = day === 'Friday'
+          ? '<span class="week-cell-empty">Off day</span>'
+          : '<span class="week-cell-empty">—</span>';
+        return `<td class="week-cell${isWeekend ? ' is-weekend' : ''}${hasConflict ? ' has-conflict' : ''}">${content || emptyLabel}</td>`;
+      }).join('');
+      return `<tr><th scope="row" class="week-time-col">${escapeHtml(time)}</th>${cells}</tr>`;
+    }).join('');
+
+    gridWrap.innerHTML = `<table class="week-grid"><thead><tr><th scope="col" class="week-time-head">Time</th>${headCols}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+
+    // Flexible / N/A day strip (e.g. CSE700, CSE700A, CSE700B, CSE798)
+    let flexList = [];
+    if (weekScope === 'plan' && resolved) {
+      flexList = resolved.flexibleItems;
+    } else {
+      for (const course of DATA.courses) {
+        const offering = getOffering(course, routineTerm);
+        if (!offering || offering.offered !== true) continue;
+        for (const flex of groupSectionsBySlot(offering).flexible) {
+          flexList.push({ code: course.code, course, offering, slot: flex });
+        }
+      }
+    }
+
+    if (flexList.length) {
+      const uniqueFlex = new Map();
+      for (const item of flexList) {
+        if (!uniqueFlex.has(item.code)) {
+          uniqueFlex.set(item.code, { code: item.code, course: item.course, offering: item.offering, labels: [] });
+        }
+        uniqueFlex.get(item.code).labels.push(`${item.slot.label} · ${sectionTeachersLabel(item.slot)}`);
+      }
+      flexStrip.hidden = false;
+      flexStrip.innerHTML = `<div class="week-flexible-head"><b>No fixed weekly day</b><span>Thesis, project, or TBA-day items in ${escapeHtml(weekScope === 'plan' ? semLabel : shortTerm)}</span></div>
+        <div class="week-flexible-list">${[...uniqueFlex.values()].map(item => `<div class="week-flex-item${selectedCourses.has(item.code) ? ' is-selected' : ''}">
+          <div class="week-flex-copy"><b>${escapeHtml(item.code)} · ${item.course.credits} cr</b><span>${escapeHtml(item.course.title)}</span><small>${escapeHtml(item.labels.join(' / '))}</small></div>
+          <button type="button" class="week-card-details" data-course-details="${escapeHtml(item.code)}">Details</button>
+        </div>`).join('')}</div>`;
+    } else {
+      flexStrip.hidden = true;
+      flexStrip.innerHTML = '';
+    }
   }
 
   function scheduledPairs() {
@@ -446,7 +909,10 @@
         messages.push({ type: 'warning', title: `${semester.term} MBA offering`, text: `${scheduleIssues.checkBbs.join(', ')}: confirm ${semester.term} availability with the Business School (BBS).` });
       }
       if (scheduleIssues.hasTimeClash) {
-        messages.push({ type: 'warning', title: `${semester.term} routine clash`, text: `Courses in Semester ${index + 1} (${semester.term}) have an unavoidable class-time overlap: ${scheduleIssues.clashDetails.join('; ')}.` });
+        const clashText = scheduleIssues.canResolveBySwitching
+          ? `Courses in Semester ${index + 1} (${semester.term}) have a class-time clash with your selected section: ${scheduleIssues.clashDetails.join('; ')}. Switch a section in the weekly timeline below to resolve it.`
+          : `Courses in Semester ${index + 1} (${semester.term}) have an unavoidable class-time overlap: ${scheduleIssues.clashDetails.join('; ')}.`;
+        messages.push({ type: 'warning', title: `${semester.term} routine clash`, text: clashText });
       }
     });
 
@@ -462,6 +928,12 @@
 
     for (const code of locations.keys()) {
       const course = byCode.get(code);
+      (course?.officialPrerequisites || []).forEach(prereq => {
+        if (code === 'CSE700B' && prereq === 'CSE791') return;
+        if (!locations.has(prereq) || locations.get(prereq) >= locations.get(code)) {
+          messages.push({ type: 'error', title: 'Course prerequisite', text: `${prereq} must be placed before ${code}.` });
+        }
+      });
       (course?.preparation || []).forEach(prep => {
         if (locations.has(prep) && locations.get(prep) > locations.get(code)) {
           messages.push({ type: 'warning', title: 'Suggested order', text: `${prep} is useful preparation for ${code}; consider moving it earlier.` });
@@ -481,6 +953,7 @@
     renderSummary();
     renderCatalog();
     renderBoard();
+    renderWeekPlan();
     renderExplorerViews();
     renderSupportingNotes();
     if ($('#course-dialog').open && dialogCode) renderCourseDialog(dialogCode, false);
@@ -563,7 +1036,7 @@
         return `<div class="dialog-offering-card is-check"><b>${escapeHtml(sem.id)}</b><span>Business School (BBS) discretion</span><small>${escapeHtml(offering.note || 'Contact BBS for semester offering.')}</small></div>`;
       }
       const sectionsHtml = Array.isArray(offering.sections) && offering.sections.length
-        ? `<ul>${offering.sections.map(sec => `<li>${escapeHtml(sec.faculty)}: ${escapeHtml(sec.day === 'N/A' ? 'No fixed weekly slot' : `${sec.day} ${sec.time}`)}</li>`).join('')}</ul>`
+        ? `<ul>${offering.sections.map(sec => `<li>${escapeHtml(teacherDisplayName(sec))}: ${escapeHtml(sec.day === 'N/A' ? (sec.time && sec.time !== 'N/A' ? `No fixed day · ${sec.time}` : 'No fixed weekly slot') : `${sec.day} ${sec.time}`)}</li>`).join('')}</ul>`
         : '';
       return `<div class="dialog-offering-card is-offered"><b>${escapeHtml(sem.id)}</b><span>Offered${offering.faculty ? ` · ${escapeHtml(offering.faculty)}` : ''}</span>${sectionsHtml}${offering.note ? `<small>${escapeHtml(offering.note)}</small>` : ''}</div>`;
     }).join('');
@@ -575,6 +1048,7 @@
       ${course.role ? `<div class="dialog-detail-row"><h4>Role in the programme</h4><p>${escapeHtml(course.role)}</p></div>` : ''}
       ${course.why ? `<div class="dialog-detail-row"><h4>${course.recommended ? 'Why it is recommended' : 'Planning note'}</h4><p>${escapeHtml(course.why)}</p></div>` : ''}
       ${topicsFor(course).length ? `<div class="dialog-detail-row"><h4>Mapped topics</h4><div class="topic-tags">${topicsFor(course).map(topic => `<span class="topic-pill">${escapeHtml(topic)}</span>`).join('')}</div></div>` : ''}
+      ${(course.officialPrerequisites || []).length ? `<div class="dialog-detail-row"><h4>Official prerequisite${course.officialPrerequisites.length === 1 ? '' : 's'}</h4><p>${course.officialPrerequisites.map(code => escapeHtml(byCode.get(code) ? `${code}: ${byCode.get(code).title}` : code)).join(', ')}.</p></div>` : ''}
       ${(course.preparation || []).length ? `<div class="dialog-detail-row"><h4>Suggested preparation</h4><p>${course.preparation.map(code => escapeHtml(byCode.get(code)?.title || code)).join(', ')}. These links are advisory.</p></div>` : ''}
       <div class="dialog-detail-row"><h4>Study resources</h4><div class="resource-list">${(course.resources || []).map(resource => `<a href="${escapeHtml(resource[1])}" target="_blank" rel="noopener noreferrer">${escapeHtml(resource[0])} ↗</a>`).join('')}
         <a class="search-resource" href="https://www.youtube.com/results?search_query=${encodeURIComponent(course.title + ' course') }" target="_blank" rel="noopener noreferrer">Search YouTube</a>
@@ -709,7 +1183,7 @@
       const parents = [...(course.prerequisites || []), ...(course.preparation || [])];
       for (const parent of new Set(parents)) {
         if (!positions.has(parent) || !positions.has(course.code)) continue;
-        edges.push({ from: parent, to: course.code, formal: parent === 'CSE791' && course.code === 'CSE700B' });
+        edges.push({ from: parent, to: course.code, formal: (course.officialPrerequisites || []).includes(parent) });
       }
     }
     if (positions.has('CSE791') && positions.has('CSE700B') && !edges.some(edge => edge.from === 'CSE791' && edge.to === 'CSE700B')) edges.push({ from: 'CSE791', to: 'CSE700B', formal: true });
@@ -1128,6 +1602,52 @@
       const semesterRemove = event.target.closest('[data-remove-semester]');
       if (semesterRemove) removeLastSemester(Number(semesterRemove.dataset.removeSemester));
     });
+
+    const weekSelect = $('#week-semester-select');
+    if (weekSelect) {
+      weekSelect.addEventListener('change', event => {
+        weekSemesterIndex = Number(event.target.value);
+        renderWeekPlan();
+      });
+    }
+    $$('[data-week-scope]').forEach(button => button.addEventListener('click', () => {
+      weekScope = button.dataset.weekScope === 'all' ? 'all' : 'plan';
+      renderWeekPlan();
+    }));
+    const weekPanel = $('#week-plan');
+    if (weekPanel) {
+      weekPanel.addEventListener('click', event => {
+        const pick = event.target.closest('[data-pick-section-course]');
+        if (pick) {
+          const code = pick.dataset.pickSectionCourse;
+          const slotKey = pick.dataset.pickSectionSlot;
+          if (!byCode.has(code) || !slotKey || !slotKey.includes('|')) return;
+          if (!state.selectedSections) state.selectedSections = {};
+          state.selectedSections[code] = slotKey;
+          const [day, time] = slotKey.split('|');
+          statusMessage = `${code} set to ${formatSlotShort(day, time)}`;
+          saveState();
+          return;
+        }
+        if (event.target.closest('[data-week-switch-all]')) {
+          weekScope = 'all';
+          renderWeekPlan();
+          return;
+        }
+        if (event.target.closest('[data-reset-sections]')) {
+          if (state.selectedSections) {
+            const semester = state.semesters[weekSemesterIndex];
+            if (semester && semester.courses.length) {
+              semester.courses.forEach(code => { delete state.selectedSections[code]; });
+            } else {
+              state.selectedSections = {};
+            }
+          }
+          statusMessage = 'Section choices reset to automatic';
+          saveState();
+        }
+      });
+    }
 
     $$('[data-graph-scope]').forEach(button => button.addEventListener('click', () => {
       graphScope = button.dataset.graphScope;

@@ -10,7 +10,7 @@ window.MSC_DATA = {
     "courseSource": "https://cse.bracu.ac.bd/postgraduate/program",
     "courseSourceChecked": "2026-11-25",
     "offeringSource": "Spring 27 Postgraduate Courses V1.pdf",
-    "offeringSourceChecked": "2026-12-18",
+    "offeringSourceChecked": "2026-12-25",
     "knownSemesters": [
       {
         "id": "Spring 2027",
@@ -273,7 +273,8 @@ window.MSC_DATA = {
             {
               "faculty": "GRA",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Prof. Dr. Golam Rabiul Alam (GRA)"
             }
           ]
         }
@@ -350,7 +351,8 @@ window.MSC_DATA = {
             {
               "faculty": "AAR",
               "day": "Sunday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Annajiat Alim Rasel (AAR)"
             }
           ]
         }
@@ -427,7 +429,8 @@ window.MSC_DATA = {
             {
               "faculty": "KYK",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Professor Dr. Kaykobad (KYK)"
             }
           ]
         }
@@ -507,12 +510,14 @@ window.MSC_DATA = {
             {
               "faculty": "FYS (Sec 1)",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Farig Yousuf Sadeque (FYS)"
             },
             {
               "faculty": "FYS (Sec 2)",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Farig Yousuf Sadeque (FYS)"
             }
           ]
         }
@@ -560,12 +565,14 @@ window.MSC_DATA = {
             {
               "faculty": "MMM",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Moin Mostakim (MMM)"
             },
             {
               "faculty": "Arafat",
               "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Khondaker Refai Arafat (External)"
             }
           ]
         }
@@ -657,7 +664,8 @@ window.MSC_DATA = {
             {
               "faculty": "ASA",
               "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Md Ashraful Alam (ASA)"
             }
           ]
         }
@@ -702,12 +710,14 @@ window.MSC_DATA = {
             {
               "faculty": "MMM",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Moin Mostakim (MMM)"
             },
             {
               "faculty": "ZMD",
               "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Zaber Mohammad (ZMD)"
             }
           ]
         }
@@ -752,7 +762,8 @@ window.MSC_DATA = {
             {
               "faculty": "IBU",
               "day": "Saturday",
-              "time": "2:00pm"
+              "time": "2:00pm",
+              "facultyName": "Ipshita Bonhi Upoma (IBU)"
             }
           ]
         }
@@ -835,7 +846,8 @@ window.MSC_DATA = {
             {
               "faculty": "SAS",
               "day": "Saturday",
-              "time": "2:00pm"
+              "time": "2:00pm",
+              "facultyName": "Prof. Dr. Shafiul Alam Shuvo (SAS)"
             }
           ]
         }
@@ -858,9 +870,13 @@ window.MSC_DATA = {
         "vlm": 1,
         "probability": 1
       },
-      "prerequisites": [],
+      "prerequisites": [
+        "CSE752"
+      ],
+      "officialPrerequisites": [
+        "CSE752"
+      ],
       "preparation": [
-        "CSE752",
         "CSE751",
         "CSE754",
         "CSE756"
@@ -877,11 +893,13 @@ window.MSC_DATA = {
         "Spring 2027": {
           "offered": true,
           "faculty": "Mr. Khondaker Refai Arafat (External faculty)",
+          "note": "Prerequisite: CSE752 (listed in Spring 2027 PDF).",
           "sections": [
             {
               "faculty": "Arafat",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Khondaker Refai Arafat (External)"
             }
           ]
         }
@@ -927,7 +945,8 @@ window.MSC_DATA = {
             {
               "faculty": "GRA",
               "day": "Thursday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Prof. Dr. Golam Rabiul Alam (GRA)"
             }
           ]
         }
@@ -1036,7 +1055,8 @@ window.MSC_DATA = {
             {
               "faculty": "MSAH (routine: MASH)",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Md. Sakir Hossain (MSAH)"
             }
           ]
         }
@@ -1072,7 +1092,8 @@ window.MSC_DATA = {
             {
               "faculty": "AAR",
               "day": "Sunday",
-              "time": "2:00pm"
+              "time": "2:00pm",
+              "facultyName": "Mr. Annajiat Alim Rasel (AAR)"
             }
           ]
         }
@@ -1106,7 +1127,8 @@ window.MSC_DATA = {
             {
               "faculty": "MNY",
               "day": "Saturday",
-              "time": "2:00pm"
+              "time": "2:00pm",
+              "facultyName": "Dr. Muhammad Nur Yanhaona (MNY)"
             }
           ]
         }
@@ -1148,7 +1170,8 @@ window.MSC_DATA = {
             {
               "faculty": "KYK",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Professor Dr. Kaykobad (KYK)"
             }
           ]
         }
@@ -1286,12 +1309,14 @@ window.MSC_DATA = {
             {
               "faculty": "MIH",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Muhammad Iqbal Hossain (MIH)"
             },
             {
               "faculty": "SDF",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)"
             }
           ]
         }
@@ -1322,7 +1347,8 @@ window.MSC_DATA = {
             {
               "faculty": "ZMD",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Zaber Mohammad (ZMD)"
             }
           ]
         }
@@ -1353,7 +1379,8 @@ window.MSC_DATA = {
             {
               "faculty": "Asadujjaman",
               "day": "Monday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Md. Asadujjaman Noor (External)"
             }
           ]
         }
@@ -1384,7 +1411,8 @@ window.MSC_DATA = {
             {
               "faculty": "Shahee",
               "day": "Tuesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Shahee Mirza (External)"
             }
           ]
         }
@@ -1438,7 +1466,8 @@ window.MSC_DATA = {
             {
               "faculty": "TLQ",
               "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. S M Taiabul Haque (TLQ)"
             }
           ]
         }
@@ -1469,7 +1498,8 @@ window.MSC_DATA = {
             {
               "faculty": "MHZA",
               "day": "Thursday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mahzabin Alamgir (MHZA)"
             }
           ]
         }
@@ -1546,7 +1576,8 @@ window.MSC_DATA = {
             {
               "faculty": "Mizanur",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. S. M. Mizanur Rahman (IBBL)"
             }
           ]
         }
@@ -1580,7 +1611,8 @@ window.MSC_DATA = {
             {
               "faculty": "DNVN",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Novia Nurain (DNVN)"
             }
           ]
         }
@@ -1660,7 +1692,8 @@ window.MSC_DATA = {
             {
               "faculty": "Rumee",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. Sarker Tanveer Ahmed Rumee (External)"
             }
           ]
         }
@@ -1686,17 +1719,13 @@ window.MSC_DATA = {
       "offerings": {
         "Spring 2027": {
           "offered": true,
-          "faculty": "Dr. S M Taiabul Haque (TLQ), Dr. Sarah Tabassum",
+          "faculty": "Dr. S M Taiabul Haque (TLQ)",
           "sections": [
             {
               "faculty": "TLQ",
               "day": "Monday",
-              "time": "6:30pm"
-            },
-            {
-              "faculty": "Sarah",
-              "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Dr. S M Taiabul Haque (TLQ)"
             }
           ]
         }
@@ -1727,7 +1756,8 @@ window.MSC_DATA = {
             {
               "faculty": "Asadujjaman",
               "day": "Wednesday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Mr. Md. Asadujjaman Noor (External)"
             }
           ]
         }
@@ -1758,7 +1788,8 @@ window.MSC_DATA = {
             {
               "faculty": "MSA",
               "day": "Saturday",
-              "time": "6:30pm"
+              "time": "6:30pm",
+              "facultyName": "Prof. Dr. Matin Saad Abdullah (MSA)"
             }
           ]
         }
@@ -2007,18 +2038,21 @@ window.MSC_DATA = {
           "sections": [
             {
               "faculty": "FDC",
-              "day": "Tuesday",
-              "time": "6:30pm"
-            },
-            {
-              "faculty": "NBD",
-              "day": "Thursday",
-              "time": "6:30pm"
+              "day": "Monday",
+              "time": "6:30pm",
+              "facultyName": "Prof. Dr. Farida Chowdhury (FDC)"
             },
             {
               "faculty": "TRZ",
-              "day": "Saturday",
-              "time": "6:30pm"
+              "day": "Monday",
+              "time": "6:30pm",
+              "facultyName": "Mr. Md Tanzim Reza (TRZ)"
+            },
+            {
+              "faculty": "NBD",
+              "day": "Monday",
+              "time": "6:30pm",
+              "facultyName": "Dr. Badhan Das (NBD)"
             }
           ]
         }
@@ -2053,7 +2087,8 @@ window.MSC_DATA = {
             {
               "faculty": "SDF",
               "day": "N/A",
-              "time": "N/A"
+              "time": "N/A",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)"
             }
           ]
         }
@@ -2085,7 +2120,8 @@ window.MSC_DATA = {
             {
               "faculty": "SDF",
               "day": "N/A",
-              "time": "N/A"
+              "time": "N/A",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)"
             }
           ]
         }
@@ -2107,6 +2143,9 @@ window.MSC_DATA = {
         "CSE700A",
         "CSE791"
       ],
+      "officialPrerequisites": [
+        "CSE791"
+      ],
       "preparation": [],
       "resources": [],
       "officialUrl": "https://cse.bracu.ac.bd/course/view/CSE700B",
@@ -2120,7 +2159,8 @@ window.MSC_DATA = {
             {
               "faculty": "SDF",
               "day": "N/A",
-              "time": "N/A"
+              "time": "N/A",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)"
             }
           ]
         }
@@ -2150,10 +2190,18 @@ window.MSC_DATA = {
           "sections": [
             {
               "faculty": "SDF",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)",
+              "day": "N/A",
+              "time": "2:00pm"
+            },
+            {
+              "faculty": "SDF",
+              "facultyName": "Prof. Dr. Md Sadek Ferdous (SDF)",
               "day": "N/A",
               "time": "N/A"
             }
-          ]
+          ],
+          "note": "Routine lists two N/A-day rows for SDF (one at 2:00pm and one N/A). Confirm schedule with the department."
         }
       }
     }
